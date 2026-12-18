@@ -21,7 +21,7 @@ Eigenständiger, produktionsreifer Mailserver mit moderner Webmail-Anwendung und
 
 | Protokoll | Server | Port | Verschlüsselung | Benutzername |
 | --- | --- | --- | --- | --- |
-| **IMAP (Abruf)** | `mail.sitcode.de` | `993` | SSL/TLS | Vollständige E-Mail (z. B. `simon@sitcode.de`) |
+| **IMAP (Abruf)** | `mail.sitcode.de` | `993` | SSL/TLS | Vollständige E-Mail (z. B. `simonschanz@sitcode.de`) |
 | **SMTP (Versand)** | `mail.sitcode.de` | `465` (oder `587`) | SSL/TLS (bzw. STARTTLS) | Vollständige E-Mail |
 
 ## Dokumentationen

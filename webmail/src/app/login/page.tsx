@@ -85,7 +85,7 @@ export default function LoginPage() {
                 type="email"
                 required
                 autoComplete="username"
-                placeholder="simon@sitcode.de"
+                placeholder="simonschanz@sitcode.de"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={loading || needsTwoFactor}

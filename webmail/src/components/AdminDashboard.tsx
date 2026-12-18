@@ -675,7 +675,7 @@ export function AdminDashboard({ adminEmail }: { adminEmail: string }) {
                 <input
                   type="text"
                   required
-                  placeholder="simon@sitcode.de, steuer@beispiel.de"
+                  placeholder="simonschanz@sitcode.de, steuer@beispiel.de"
                   value={fwdTargets}
                   onChange={(e) => setFwdTargets(e.target.value)}
                   className="input-field"

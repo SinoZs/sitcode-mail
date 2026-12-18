@@ -34,14 +34,14 @@ describe("Kryptografie & Session-Sicherheit", () => {
 
   it("kodiert Session-Cookies sicher und lehnt abgelaufene Sessions ab", () => {
     const session = createSessionPayload({
-      email: "simon@sitcode.de",
+      email: "simonschanz@sitcode.de",
       password: "Password123!",
       displayName: "Simon Schanz",
       role: "admin",
     });
     const token = encodeSessionCookie(session);
     const decoded = decodeSessionCookie(token);
-    expect(decoded?.email).toBe("simon@sitcode.de");
+    expect(decoded?.email).toBe("simonschanz@sitcode.de");
     expect(decoded?.role).toBe("admin");
 
     const expired = encodeSessionCookie({ ...session, expiresAt: Date.now() - 1000 });
@@ -58,7 +58,7 @@ describe("Kryptografie & Session-Sicherheit", () => {
 describe("Zwei-Faktor-Authentifizierung (TOTP)", () => {
   it("erzeugt gültige RFC-6238-Codes und lehnt falsche Codes ab", () => {
     const secret = generateTotpSecret();
-    const uri = buildOtpAuthUri("simon@sitcode.de", secret);
+    const uri = buildOtpAuthUri("simonschanz@sitcode.de", secret);
     expect(uri).toContain("otpauth://totp/");
     expect(uri).toContain(secret);
 
@@ -123,21 +123,21 @@ describe("App-Datenbank (SQLite)", () => {
   });
 
   it("speichert Signaturen, verschlüsselte 2FA-Secrets, Weiterleitungen und Audit-Logs", () => {
-    saveUserSignature("simon@sitcode.de", "<b>Simon</b>", "Simon");
-    saveUserTotp("simon@sitcode.de", "JBSWY3DPEHPK3PXP", true);
-    const settings = getUserSettings("simon@sitcode.de");
+    saveUserSignature("simonschanz@sitcode.de", "<b>Simon</b>", "Simon");
+    saveUserTotp("simonschanz@sitcode.de", "JBSWY3DPEHPK3PXP", true);
+    const settings = getUserSettings("simonschanz@sitcode.de");
     expect(settings.signatureHtml).toBe("<b>Simon</b>");
     expect(settings.totpEnabled).toBe(true);
     expect(settings.totpSecret).toBe("JBSWY3DPEHPK3PXP");
 
-    upsertForwardingRule("info@sitcode.de", ["simon@sitcode.de"], true, "grp-1");
+    upsertForwardingRule("info@sitcode.de", ["simonschanz@sitcode.de"], true, "grp-1");
     const rules = listForwardingRules();
     expect(rules.length).toBeGreaterThanOrEqual(1);
     const infoRule = rules.find((r) => r.sourceEmail === "info@sitcode.de");
-    expect(infoRule?.targetEmails).toEqual(["simon@sitcode.de"]);
+    expect(infoRule?.targetEmails).toEqual(["simonschanz@sitcode.de"]);
     if (infoRule) deleteForwardingRule(infoRule.id);
 
-    recordAuditLog({ actorEmail: "simon@sitcode.de", action: "test_event" });
+    recordAuditLog({ actorEmail: "simonschanz@sitcode.de", action: "test_event" });
     expect(listRecentAuditLogs(5)[0]?.action).toBe("test_event");
 
     try {

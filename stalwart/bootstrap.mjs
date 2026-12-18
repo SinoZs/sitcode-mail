@@ -9,7 +9,7 @@
  *   BOOTSTRAP_PASSWORD=<recovery-pass> \
  *   MAIL_DOMAIN=sitcode.de \
  *   MAIL_HOSTNAME=mail.sitcode.de \
- *   INITIAL_ADMIN_EMAIL=simon@sitcode.de \
+ *   INITIAL_ADMIN_EMAIL=simonschanz@sitcode.de \
  *   INITIAL_ADMIN_PASSWORD=<strong-password> \
  *   node stalwart/bootstrap.mjs
  */
@@ -20,7 +20,7 @@ const BOOTSTRAP_PASSWORD =
   process.env.BOOTSTRAP_PASSWORD || process.env.STALWART_ADMIN_PASSWORD || "";
 const MAIL_DOMAIN = process.env.MAIL_DOMAIN || "sitcode.de";
 const MAIL_HOSTNAME = process.env.MAIL_HOSTNAME || `mail.${MAIL_DOMAIN}`;
-const INITIAL_ADMIN_EMAIL = process.env.INITIAL_ADMIN_EMAIL || `simon@${MAIL_DOMAIN}`;
+const INITIAL_ADMIN_EMAIL = process.env.INITIAL_ADMIN_EMAIL || `simonschanz@${MAIL_DOMAIN}`;
 const INITIAL_ADMIN_DISPLAY_NAME = process.env.INITIAL_ADMIN_DISPLAY_NAME || "Simon Schanz";
 const INITIAL_ADMIN_PASSWORD = process.env.INITIAL_ADMIN_PASSWORD || "";
 

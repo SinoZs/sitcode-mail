@@ -38,7 +38,7 @@ openssl rand -hex 32      # -> SESSION_SECRET
 openssl rand -base64 24   # -> INITIAL_ADMIN_PASSWORD & STALWART_ADMIN_PASSWORD
 ```
 
-## 4. Erstmaliges Bootstrap von Stalwart (Domain `sitcode.de` & `simon@sitcode.de`)
+## 4. Erstmaliges Bootstrap von Stalwart (Domain `sitcode.de` & `simonschanz@sitcode.de`)
 
 Starte Stalwart einmalig im Recovery-Modus, führe das idempotente Bootstrap-Skript aus und starte danach den gesamten Stack im Normalbetrieb:
 
@@ -53,7 +53,7 @@ docker compose run -d --rm --name sitcode-bootstrap \
   -e "STALWART_RECOVERY_ADMIN=admin:${RECOVERY_PW}" \
   stalwart --config /opt/stalwart/etc/config.json
 
-# 3. Bootstrap ausführen (legt sitcode.de, simon@sitcode.de, Listener & DKIM an)
+# 3. Bootstrap ausführen (legt sitcode.de, simonschanz@sitcode.de, Listener & DKIM an)
 set -a && source .env && set +a
 STALWART_URL=http://127.0.0.1:8080 \
 BOOTSTRAP_USER=admin \

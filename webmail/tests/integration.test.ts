@@ -58,7 +58,7 @@ function testOpenRelay(host: string, port: number): Promise<string> {
 }
 
 describe.skipIf(!RUN_LIVE)("Live-Integrationstests gegen echten Stalwart-Mailserver", () => {
-  const adminEmail = process.env.STALWART_ADMIN_USER || "simon@sitcode.de";
+  const adminEmail = process.env.STALWART_ADMIN_USER || "simonschanz@sitcode.de";
   const adminPassword = process.env.STALWART_ADMIN_PASSWORD || "";
   const adminCreds = { email: adminEmail, password: adminPassword };
 
