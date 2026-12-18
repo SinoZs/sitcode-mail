@@ -1,0 +1,163 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: var(--sc-bg);
+  --color-bg-2: var(--sc-bg-2);
+  --color-card: var(--sc-card);
+  --color-card-2: var(--sc-card-2);
+  --color-neon: var(--sc-neon);
+  --color-neon-soft: var(--sc-neon-soft);
+  --color-green: var(--sc-green);
+  --color-fg: var(--sc-fg);
+  --color-muted: var(--sc-muted);
+  --color-dim: var(--sc-dim);
+  --color-line: var(--sc-line);
+  --color-line-soft: var(--sc-line-soft);
+  --color-danger: var(--sc-danger);
+  --color-warn: var(--sc-warn);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+
+  --shadow-glow: 0 0 22px -4px rgb(54 245 138 / 0.38);
+}
+
+:root,
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --sc-bg: #050b08;
+  --sc-bg-2: #0a140f;
+  --sc-card: #0d1b14;
+  --sc-card-2: #11261c;
+  --sc-neon: #36f58a;
+  --sc-neon-soft: #7dffb4;
+  --sc-green: #16b364;
+  --sc-fg: #f3fff8;
+  --sc-muted: #9eb5a8;
+  --sc-dim: #688072;
+  --sc-line: #1e3829;
+  --sc-line-soft: #14261c;
+  --sc-danger: #f87171;
+  --sc-warn: #fbbf24;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --sc-bg: #f4f8f5;
+  --sc-bg-2: #eaf2ed;
+  --sc-card: #ffffff;
+  --sc-card-2: #f0f7f3;
+  --sc-neon: #0f9d58;
+  --sc-neon-soft: #15803d;
+  --sc-green: #0d7a43;
+  --sc-fg: #0b1f14;
+  --sc-muted: #425c4d;
+  --sc-dim: #6d8577;
+  --sc-line: #cfe0d6;
+  --sc-line-soft: #e2ede7;
+  --sc-danger: #dc2626;
+  --sc-warn: #d97706;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    @apply bg-bg font-sans text-fg antialiased transition-colors duration-200;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: rgb(54 245 138 / 0.25);
+    color: var(--sc-fg);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sc-neon);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+@layer components {
+  .text-glow {
+    text-shadow: 0 0 16px rgb(54 245 138 / 0.35);
+  }
+
+  html[data-theme="light"] .text-glow {
+    text-shadow: none;
+  }
+
+  .panel {
+    @apply rounded-xl border border-line bg-card/90 backdrop-blur-md;
+  }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, rgb(54 245 138 / 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(54 245 138 / 0.045) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  html[data-theme="light"] .bg-grid {
+    background-image:
+      linear-gradient(to right, rgb(15 157 88 / 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(15 157 88 / 0.06) 1px, transparent 1px);
+  }
+
+  .input-field {
+    @apply w-full rounded-lg border border-line bg-bg/90 px-3.5 py-2.5 text-sm text-fg placeholder:text-dim transition outline-none focus:border-neon focus:ring-2 focus:ring-neon/20;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-neon px-4 py-2 text-sm font-semibold text-[#04140b] transition hover:brightness-110 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  html[data-theme="light"] .btn-primary {
+    @apply text-white;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-3.5 py-2 text-sm font-medium text-fg transition hover:border-neon/60 hover:bg-card-2 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted transition hover:bg-card-2 hover:text-fg disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2 text-sm font-medium text-danger transition hover:bg-danger/20 disabled:pointer-events-none disabled:opacity-50;
+  }
+}
+
+/* HTML-Mail-Lesebereich */
+.mail-html-body {
+  line-height: 1.65;
+  word-break: break-word;
+}
+.mail-html-body a {
+  color: var(--sc-neon);
+  text-decoration: underline;
+}
+.mail-html-body blockquote {
+  border-left: 3px solid var(--sc-line);
+  margin: 0.75rem 0;
+  padding-left: 0.9rem;
+  color: var(--sc-muted);
+}
+.mail-html-body pre,
+.mail-html-body code {
+  font-family: var(--font-mono);
+  background: var(--sc-bg-2);
+  border-radius: 6px;
+  padding: 0.15rem 0.35rem;
+}
+.mail-html-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}

@@ -1,0 +1,21 @@
+# Ergänzung für /etc/caddy/Caddyfile auf dem Strato-VPS (194.164.194.48).
+# WICHTIG: Erst hinzufügen, NACHDEM der A-Record mail.sitcode.de -> 194.164.194.48 aktiv ist,
+# damit Caddy das Let's-Encrypt-Zertifikat ohne Rate-Limit-Fehler ausstellen kann.
+# Bestehende Blöcke für sitcode.de und www.sitcode.de bleiben vollständig unverändert!
+
+mail.sitcode.de {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:3100 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote_host}
+	}
+}

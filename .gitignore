@@ -1,0 +1,23 @@
+# Environment & Secrets
+.env
+.env.local
+.env.production
+*.key
+*.pem
+dkim-keys/
+backups/
+
+# Dependencies & Build
+node_modules/
+webmail/.next/
+webmail/out/
+webmail/coverage/
+webmail/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Runtime data
+stalwart-data/
+*.log
+.DS_Store

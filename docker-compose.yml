@@ -1,0 +1,102 @@
+services:
+  volume-init:
+    image: stalwartlabs/stalwart:v1.3.1
+    container_name: sitcode-volume-init
+    user: "0:0"
+    entrypoint: ["sh", "-c"]
+    command: ["chown -R 2000:2000 /opt/stalwart/data && chmod 700 /opt/stalwart/data && chown -R 1001:1001 /app/data && chmod 700 /app/data"]
+    volumes:
+      - stalwart_data:/opt/stalwart/data
+      - webmail_data:/app/data
+    restart: "no"
+
+  stalwart:
+    image: stalwartlabs/stalwart:v1.3.1
+    container_name: sitcode-stalwart
+    restart: unless-stopped
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    hostname: ${MAIL_HOSTNAME:-mail.sitcode.de}
+    command: ["--config", "/opt/stalwart/etc/config.json"]
+    ports:
+      # Eingehendes & ausgehendes SMTP (MTA)
+      - "25:25"
+      # SMTP Submission mit implicit TLS (SMTPS)
+      - "465:465"
+      # SMTP Submission mit STARTTLS
+      - "587:587"
+      # IMAPS (verschlüsselter Zugriff für Thunderbird, Outlook, Apple Mail)
+      - "993:993"
+      # Stalwart Management-API & WebUI NUR lokal auf 127.0.0.1 gebunden (nie öffentlich!)
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./stalwart/config.json:/opt/stalwart/etc/config.json:ro
+      - stalwart_data:/opt/stalwart/data
+    networks:
+      - sitcode_mail_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s --max-time 3 http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  webmail:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sitcode-webmail
+    restart: unless-stopped
+    depends_on:
+      stalwart:
+        condition: service_healthy
+    ports:
+      # Nur auf Loopback gebunden – Caddy auf dem Host übernimmt HTTPS für mail.sitcode.de
+      - "${WEBMAIL_BIND_HOST:-127.0.0.1}:${WEBMAIL_BIND_PORT:-3100}:3100"
+    environment:
+      NODE_ENV: production
+      PORT: "3100"
+      HOSTNAME: "0.0.0.0"
+      MAIL_DOMAIN: ${MAIL_DOMAIN:-sitcode.de}
+      MAIL_HOSTNAME: ${MAIL_HOSTNAME:-mail.sitcode.de}
+      WEBMAIL_URL: ${WEBMAIL_URL:-https://mail.sitcode.de}
+      SERVER_PUBLIC_IP: ${SERVER_PUBLIC_IP:-194.164.194.48}
+      STALWART_URL: ${STALWART_URL:-http://stalwart:8080}
+      STALWART_ADMIN_USER: ${STALWART_ADMIN_USER}
+      STALWART_ADMIN_PASSWORD: ${STALWART_ADMIN_PASSWORD}
+      IMAP_HOST: ${IMAP_HOST:-stalwart}
+      IMAP_PORT: ${IMAP_PORT:-143}
+      IMAP_SECURE: ${IMAP_SECURE:-false}
+      IMAP_TLS_REJECT_UNAUTHORIZED: ${IMAP_TLS_REJECT_UNAUTHORIZED:-false}
+      SMTP_HOST: ${SMTP_HOST:-stalwart}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-false}
+      SESSION_SECRET: ${SESSION_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      APP_DB_PATH: ${APP_DB_PATH:-/app/data/sitcode-mail.db}
+      MAX_ATTACHMENT_SIZE_MB: ${MAX_ATTACHMENT_SIZE_MB:-25}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      RATE_LIMIT_LOGIN_MAX: ${RATE_LIMIT_LOGIN_MAX:-8}
+      RATE_LIMIT_LOGIN_WINDOW_MIN: ${RATE_LIMIT_LOGIN_WINDOW_MIN:-15}
+    volumes:
+      - webmail_data:/app/data
+    networks:
+      - sitcode_mail_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  stalwart_data:
+    driver: local
+  webmail_data:
+    driver: local
+
+networks:
+  sitcode_mail_net:
+    driver: bridge

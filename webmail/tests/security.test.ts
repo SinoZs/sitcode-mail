@@ -1,0 +1,149 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { describe, expect, it, beforeAll } from "vitest";
+
+const tmpDb = path.join(os.tmpdir(), `sitcode-mail-test-${Date.now()}.db`);
+process.env.SESSION_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+process.env.APP_DB_PATH = tmpDb;
+
+import { anonymizeIp, decryptString, encryptString } from "@/lib/crypto";
+import {
+  deleteForwardingRule,
+  getUserSettings,
+  listForwardingRules,
+  listRecentAuditLogs,
+  recordAuditLog,
+  saveUserSignature,
+  saveUserTotp,
+  upsertForwardingRule,
+} from "@/lib/db";
+import { checkRateLimit, resetRateLimit } from "@/lib/rate-limit";
+import { sanitizeEmailHtml, sanitizeOutgoingHtml } from "@/lib/sanitize";
+import { createSessionPayload, decodeSessionCookie, encodeSessionCookie } from "@/lib/session";
+import { buildOtpAuthUri, generateTotpCode, generateTotpSecret, verifyTotpCode } from "@/lib/totp";
+
+describe("Kryptografie & Session-Sicherheit", () => {
+  it("verschlüsselt und entschlüsselt Strings mit AES-256-GCM und erkennt Manipulationen", () => {
+    const plain = "SehrGeheimesPasswort!2026";
+    const enc = encryptString(plain);
+    expect(enc).not.toContain(plain);
+    expect(decryptString(enc)).toBe(plain);
+    expect(decryptString(enc.slice(0, -4) + "AAAA")).toBeNull();
+  });
+
+  it("kodiert Session-Cookies sicher und lehnt abgelaufene Sessions ab", () => {
+    const session = createSessionPayload({
+      email: "simon@sitcode.de",
+      password: "Password123!",
+      displayName: "Simon Schanz",
+      role: "admin",
+    });
+    const token = encodeSessionCookie(session);
+    const decoded = decodeSessionCookie(token);
+    expect(decoded?.email).toBe("simon@sitcode.de");
+    expect(decoded?.role).toBe("admin");
+
+    const expired = encodeSessionCookie({ ...session, expiresAt: Date.now() - 1000 });
+    expect(decodeSessionCookie(expired)).toBeNull();
+  });
+
+  it("anonymisiert IP-Adressen für datenschutzfreundliches Logging", () => {
+    const hash = anonymizeIp("194.164.194.48");
+    expect(hash).toHaveLength(12);
+    expect(hash).not.toContain("194");
+  });
+});
+
+describe("Zwei-Faktor-Authentifizierung (TOTP)", () => {
+  it("erzeugt gültige RFC-6238-Codes und lehnt falsche Codes ab", () => {
+    const secret = generateTotpSecret();
+    const uri = buildOtpAuthUri("simon@sitcode.de", secret);
+    expect(uri).toContain("otpauth://totp/");
+    expect(uri).toContain(secret);
+
+    const now = Date.now();
+    const code = generateTotpCode(secret, now);
+    expect(code).toMatch(/^\d{6}$/);
+    expect(verifyTotpCode(secret, code, 1, now)).toBe(true);
+    expect(verifyTotpCode(secret, "000000", 1, now)).toBe(code === "000000");
+    expect(verifyTotpCode(secret, "abcdef", 1, now)).toBe(false);
+  });
+});
+
+describe("Rate Limiting (Brute-Force-Schutz)", () => {
+  it("blockiert nach Überschreiten der maximalen Versuche und entsperrt nach Reset", () => {
+    const key = `test-limit-${Date.now()}`;
+    expect(checkRateLimit(key, 3, 60_000).allowed).toBe(true);
+    expect(checkRateLimit(key, 3, 60_000).allowed).toBe(true);
+    expect(checkRateLimit(key, 3, 60_000).allowed).toBe(true);
+    const blocked = checkRateLimit(key, 3, 60_000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSec).toBeGreaterThan(0);
+
+    resetRateLimit(key);
+    expect(checkRateLimit(key, 3, 60_000).allowed).toBe(true);
+  });
+});
+
+describe("HTML-Sanitizing & Tracking-Bilder-Blocker", () => {
+  it("entfernt XSS-Payloads und blockiert externe Tracking-Bilder standardmäßig", () => {
+    const malicious = `
+      <p>Hallo!</p>
+      <script>alert('xss')</script>
+      <a href="javascript:alert(1)">Klick</a>
+      <img src="https://tracker.evil.example/pixel.gif" alt="Pixel" onerror="alert(2)" />
+      <img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" />
+    `;
+    const blocked = sanitizeEmailHtml(malicious, { allowExternalImages: false });
+    expect(blocked.html).not.toContain("<script");
+    expect(blocked.html).not.toContain("javascript:");
+    expect(blocked.html).not.toContain("onerror");
+    expect(blocked.html).not.toContain("<img");
+    expect(blocked.blockedExternalImages).toBe(1);
+    expect(blocked.html).toContain("Externes Bild blockiert");
+
+    const allowed = sanitizeEmailHtml(malicious, { allowExternalImages: true });
+    expect(allowed.blockedExternalImages).toBe(0);
+    expect(allowed.html).toContain('referrerpolicy="no-referrer"');
+    expect(allowed.html).not.toContain("<script");
+  });
+
+  it("bereinigt ausgehendes Rich-Text-HTML", () => {
+    const clean = sanitizeOutgoingHtml("<b>Hallo</b><script>bad()</script><a href='https://sitcode.de'>Link</a>");
+    expect(clean).toContain("<b>Hallo</b>");
+    expect(clean).not.toContain("<script");
+    expect(clean).toContain('rel="noopener noreferrer"');
+  });
+});
+
+describe("App-Datenbank (SQLite)", () => {
+  beforeAll(() => {
+    // DB wird beim ersten Zugriff unter tmpDb initialisiert
+  });
+
+  it("speichert Signaturen, verschlüsselte 2FA-Secrets, Weiterleitungen und Audit-Logs", () => {
+    saveUserSignature("simon@sitcode.de", "<b>Simon</b>", "Simon");
+    saveUserTotp("simon@sitcode.de", "JBSWY3DPEHPK3PXP", true);
+    const settings = getUserSettings("simon@sitcode.de");
+    expect(settings.signatureHtml).toBe("<b>Simon</b>");
+    expect(settings.totpEnabled).toBe(true);
+    expect(settings.totpSecret).toBe("JBSWY3DPEHPK3PXP");
+
+    upsertForwardingRule("info@sitcode.de", ["simon@sitcode.de"], true, "grp-1");
+    const rules = listForwardingRules();
+    expect(rules.length).toBeGreaterThanOrEqual(1);
+    const infoRule = rules.find((r) => r.sourceEmail === "info@sitcode.de");
+    expect(infoRule?.targetEmails).toEqual(["simon@sitcode.de"]);
+    if (infoRule) deleteForwardingRule(infoRule.id);
+
+    recordAuditLog({ actorEmail: "simon@sitcode.de", action: "test_event" });
+    expect(listRecentAuditLogs(5)[0]?.action).toBe("test_event");
+
+    try {
+      fs.unlinkSync(tmpDb);
+    } catch {
+      // ignore
+    }
+  });
+});
