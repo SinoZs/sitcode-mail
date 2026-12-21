@@ -61,6 +61,7 @@ function buildBasicAuth(user: string, password: string): string {
 async function stalwartJmap(
   methodCalls: JmapMethodCall[],
   overrideAuth?: StalwartAuth,
+  extraUsing: string[] = [],
 ): Promise<JmapMethodResponse[]> {
   const env = getEnv();
   const user = overrideAuth?.user ?? env.stalwartAdminUser;
@@ -70,6 +71,10 @@ async function stalwartJmap(
     throw new Error("Stalwart-Management-Zugangsdaten (STALWART_ADMIN_USER/PASSWORD) fehlen.");
   }
 
+  const using = Array.from(
+    new Set(["urn:ietf:params:jmap:core", "urn:stalwart:jmap", ...extraUsing]),
+  );
+
   const res = await fetch(`${env.stalwartUrl}/jmap/`, {
     method: "POST",
     headers: {
@@ -77,7 +82,7 @@ async function stalwartJmap(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      using: ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
+      using,
       methodCalls,
     }),
     cache: "no-store",
@@ -300,57 +305,173 @@ export async function deleteMailboxAccount(id: string, auth?: StalwartAuth): Pro
   }
 }
 
-export async function createOrUpdateForwardingGroup(
-  sourceLocalPart: string,
-  description: string,
-  existingGroupId?: string | null,
-  auth?: StalwartAuth,
-): Promise<string> {
-  const domain = await getPrimaryDomain(auth);
-  if (!domain) throw new Error("Keine Hauptdomain gefunden.");
+const FORWARDING_SIEVE_SCRIPT_NAME = "sitcode-forwarding";
 
-  if (existingGroupId) {
-    await stalwartJmap(
-      [
-        [
-          "x:Account/set",
-          {
-            update: {
-              [existingGroupId]: {
-                description,
-              },
-            },
-          },
-          "g_upd",
-        ],
-      ],
-      auth,
-    );
-    return existingGroupId;
+export function buildForwardingSieveScript(sourceEmail: string, targetEmails: string[]): string {
+  const sourceLower = sourceEmail.trim().toLowerCase();
+  const uniqueTargets = Array.from(
+    new Set(
+      targetEmails
+        .map((t) => t.trim().toLowerCase())
+        .filter((t) => Boolean(t) && t !== sourceLower),
+    ),
+  );
+  if (uniqueTargets.length === 0) {
+    throw new Error("Mindestens eine von der Quelladresse abweichende Zieladresse angeben.");
   }
 
-  const [[, res]] = await stalwartJmap(
+  const lines = ["# Sitcode Mail – Automatische Weiterleitung"];
+  for (const target of uniqueTargets) {
+    const escaped = target.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    lines.push(`redirect "${escaped}";`);
+  }
+  lines.push("keep;");
+  return `${lines.join("\n")}\n`;
+}
+
+async function uploadSieveBlob(
+  accountId: string,
+  scriptContent: string,
+  overrideAuth?: StalwartAuth,
+): Promise<string> {
+  const env = getEnv();
+  const user = overrideAuth?.user ?? env.stalwartAdminUser;
+  const password = overrideAuth?.password ?? env.stalwartAdminPassword;
+  if (!user || !password) {
+    throw new Error("Stalwart-Management-Zugangsdaten fehlen.");
+  }
+
+  const res = await fetch(`${env.stalwartUrl}/jmap/upload/${encodeURIComponent(accountId)}/`, {
+    method: "POST",
+    headers: {
+      Authorization: buildBasicAuth(user, password),
+      "Content-Type": "application/sieve",
+    },
+    body: scriptContent,
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Sieve-Upload fehlgeschlagen (${res.status}): ${body.slice(0, 200)}`);
+  }
+
+  const json = (await res.json()) as { blobId?: string };
+  if (!json.blobId) {
+    throw new Error("Keine Blob-ID vom Stalwart-Server erhalten.");
+  }
+  return json.blobId;
+}
+
+export async function upsertMailboxForwardingSieve(
+  sourceEmail: string,
+  targetEmails: string[],
+  enabled: boolean,
+  auth?: StalwartAuth,
+): Promise<string> {
+  const account = await getAccountByEmail(sourceEmail, auth);
+  if (!account || account["@type"] !== "User") {
+    const localPart = sourceEmail.split("@")[0] || sourceEmail;
+    throw new Error(
+      `Quellpostfach ${sourceEmail} existiert nicht. Bitte lege zuerst das Postfach an oder trage "${localPart}" als Alias beim Zielpostfach ein.`,
+    );
+  }
+
+  const [[, getRes]] = await stalwartJmap(
+    [["SieveScript/get", { accountId: account.id, ids: null }, "sg1"]],
+    auth,
+    ["urn:ietf:params:jmap:sieve"],
+  );
+  const existingScripts = (getRes.list as Array<{ id: string; name?: string | null }>) ?? [];
+  const existing = existingScripts.find((s) => s.name === FORWARDING_SIEVE_SCRIPT_NAME);
+
+  if (!enabled) {
+    if (existing) {
+      await stalwartJmap(
+        [
+          [
+            "SieveScript/set",
+            {
+              accountId: account.id,
+              onSuccessActivateScript: null,
+              destroy: [existing.id],
+            },
+            "sd1",
+          ],
+        ],
+        auth,
+        ["urn:ietf:params:jmap:sieve"],
+      );
+    }
+    return account.id;
+  }
+
+  const scriptContent = buildForwardingSieveScript(sourceEmail, targetEmails);
+  const blobId = await uploadSieveBlob(account.id, scriptContent, auth);
+
+  const setArgs = existing
+    ? {
+        accountId: account.id,
+        update: { [existing.id]: { name: FORWARDING_SIEVE_SCRIPT_NAME, blobId } },
+        onSuccessActivateScript: existing.id,
+      }
+    : {
+        accountId: account.id,
+        create: { fwd1: { name: FORWARDING_SIEVE_SCRIPT_NAME, blobId } },
+        onSuccessActivateScript: "#fwd1",
+      };
+
+  const [[, setRes]] = await stalwartJmap(
+    [["SieveScript/set", setArgs, "ss1"]],
+    auth,
+    ["urn:ietf:params:jmap:sieve"],
+  );
+
+  const notCreated = setRes.notCreated as Record<string, { description?: string }> | undefined;
+  const notUpdated = setRes.notUpdated as Record<string, { description?: string }> | undefined;
+  if (notCreated?.fwd1) {
+    throw new Error(notCreated.fwd1.description || "Weiterleitungs-Skript konnte nicht erstellt werden.");
+  }
+  if (existing && notUpdated?.[existing.id]) {
+    throw new Error(
+      notUpdated[existing.id].description || "Weiterleitungs-Skript konnte nicht aktualisiert werden.",
+    );
+  }
+
+  return account.id;
+}
+
+export async function deleteMailboxForwardingSieve(
+  sourceEmail: string,
+  auth?: StalwartAuth,
+): Promise<void> {
+  const account = await getAccountByEmail(sourceEmail, auth);
+  if (!account || account["@type"] !== "User") return;
+
+  const [[, getRes]] = await stalwartJmap(
+    [["SieveScript/get", { accountId: account.id, ids: null }, "sg1"]],
+    auth,
+    ["urn:ietf:params:jmap:sieve"],
+  );
+  const existingScripts = (getRes.list as Array<{ id: string; name?: string | null }>) ?? [];
+  const existing = existingScripts.find((s) => s.name === FORWARDING_SIEVE_SCRIPT_NAME);
+  if (!existing) return;
+
+  await stalwartJmap(
     [
       [
-        "x:Account/set",
+        "SieveScript/set",
         {
-          create: {
-            fwd1: {
-              "@type": "Group",
-              name: sourceLocalPart.trim().toLowerCase(),
-              domainId: domain.id,
-              description,
-            },
-          },
+          accountId: account.id,
+          onSuccessActivateScript: null,
+          destroy: [existing.id],
         },
-        "g_new",
+        "sd1",
       ],
     ],
     auth,
+    ["urn:ietf:params:jmap:sieve"],
   );
-
-  const created = res.created as Record<string, { id: string }> | undefined;
-  return created?.fwd1?.id || "";
 }
 
 export async function listQueuedMessages(auth?: StalwartAuth): Promise<StalwartQueuedMessage[]> {

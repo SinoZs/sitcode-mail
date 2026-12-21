@@ -10,7 +10,7 @@ import {
 import { getEnv } from "@/lib/env";
 import { getClientIp } from "@/lib/rate-limit";
 import { requireAuthenticatedRequest } from "@/lib/session";
-import { createOrUpdateForwardingGroup, deleteMailboxAccount } from "@/lib/stalwart";
+import { deleteMailboxForwardingSieve, upsertMailboxForwardingSieve } from "@/lib/stalwart";
 
 export async function GET(request: Request) {
   const auth = await requireAuthenticatedRequest(request, {
@@ -47,16 +47,15 @@ export async function POST(request: Request) {
 
   const env = getEnv();
   const sourceEmail = `${parsed.data.sourceLocalPart.toLowerCase()}@${env.mailDomain}`;
-  const existing = listForwardingRules().find((r) => r.sourceEmail === sourceEmail);
 
   try {
-    const groupId = await createOrUpdateForwardingGroup(
-      parsed.data.sourceLocalPart,
-      `Weiterleitung -> ${parsed.data.targetEmails.join(", ")}`,
-      existing?.stalwartGroupId,
+    const accountId = await upsertMailboxForwardingSieve(
+      sourceEmail,
+      parsed.data.targetEmails,
+      parsed.data.enabled,
       { user: auth.session.email, password: auth.session.password },
     );
-    upsertForwardingRule(sourceEmail, parsed.data.targetEmails, parsed.data.enabled, groupId || null);
+    upsertForwardingRule(sourceEmail, parsed.data.targetEmails, parsed.data.enabled, accountId || null);
 
     recordAuditLog({
       actorEmail: auth.session.email,
@@ -88,8 +87,8 @@ export async function DELETE(request: Request) {
   }
 
   const removed = deleteForwardingRule(parsed.data.id);
-  if (removed?.stalwartGroupId) {
-    await deleteMailboxAccount(removed.stalwartGroupId, {
+  if (removed?.sourceEmail) {
+    await deleteMailboxForwardingSieve(removed.sourceEmail, {
       user: auth.session.email,
       password: auth.session.password,
     }).catch(() => {});

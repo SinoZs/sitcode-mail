@@ -181,3 +181,17 @@ describe("IMAP Ordner-Deduplizierung", () => {
     expect(folders.find((f) => f.path === "Sent")?.specialUse).toBeNull();
   });
 });
+
+describe("Stalwart Sieve-Weiterleitung", () => {
+  it("erzeugt ein gültiges Sieve-Skript ohne Weiterleitungsschleife auf die Quelladresse", async () => {
+    const { buildForwardingSieveScript } = await import("../src/lib/stalwart");
+    const script = buildForwardingSieveScript("kontakt@sitcode.de", [
+      "simonschanz@sitcode.de",
+      "kontakt@sitcode.de",
+      "SIMONSCHANZ@sitcode.de",
+    ]);
+    expect(script).toContain('redirect "simonschanz@sitcode.de";');
+    expect(script).not.toContain('redirect "kontakt@sitcode.de";');
+    expect(script).toContain("keep;");
+  });
+});
