@@ -619,13 +619,11 @@ export async function deleteMessages(
 ): Promise<void> {
   if (uids.length === 0) return;
   const range = uids.join(",");
-  const isTrash = detectSpecialUse(folder) === "\\Trash";
-
   await withImap(creds, async (client) => {
     const trashPath = await resolveSpecialUseFolder(client, "\\Trash", "Trash");
     const lock = await client.getMailboxLock(folder);
     try {
-      if (permanent || isTrash || folder.toLowerCase() === trashPath.toLowerCase()) {
+      if (permanent || folder.toLowerCase() === trashPath.toLowerCase()) {
         await client.messageDelete(range, { uid: true });
       } else {
         try {
