@@ -204,7 +204,10 @@ export async function findSpecialUseFolder(
   return withImap(creds, (client) => resolveSpecialUseFolder(client, specialUse, fallbackPath));
 }
 
-export type DeduplicateFolderCandidate = FolderInfo & { hasNativeSpecialUse?: boolean };
+export type DeduplicateFolderCandidate = FolderInfo & {
+  hasNativeSpecialUse?: boolean;
+  statusVerified?: boolean;
+};
 
 export function deduplicateFolders(
   candidates: DeduplicateFolderCandidate[],
@@ -235,8 +238,12 @@ export function deduplicateFolders(
 
   for (const item of candidates) {
     if (item.specialUse && primaryBySpecialUse.get(item.specialUse) !== item.path) {
-      // Leerer doppelt angelegter Standard-Ordner -> ausblenden & zum Aufräumen vormerken
-      if (item.total === 0 && AUTO_CLEANUP_DUPLICATE_PATHS.has(item.path.toLowerCase())) {
+      // Verifiziert leerer doppelt angelegter Standard-Ordner -> nur ausblenden (kein destruktives Löschen beim Lesen)
+      if (
+        item.statusVerified !== false &&
+        item.total === 0 &&
+        AUTO_CLEANUP_DUPLICATE_PATHS.has(item.path.toLowerCase())
+      ) {
         emptyDuplicatePaths.push(item.path);
         continue;
       }
@@ -310,34 +317,29 @@ export async function listFolders(creds: MailCredentials): Promise<FolderInfo[]>
     for (const box of boxes) {
       let total = 0;
       let unseen = 0;
+      let statusVerified = false;
       try {
         const status = await client.status(box.path, { messages: true, unseen: true });
-        total = status.messages ?? 0;
+        if (typeof status.messages === "number") {
+          total = status.messages;
+          statusVerified = true;
+        }
         unseen = status.unseen ?? 0;
       } catch {
-        // Non-selectable folder
+        // Non-selectable folder or transient IMAP status error
       }
       candidates.push({
         path: box.path,
         name: box.name,
         specialUse: detectSpecialUse(box.path, box.specialUse),
         hasNativeSpecialUse: Boolean(box.specialUse),
+        statusVerified,
         total,
         unseen,
       });
     }
 
-    const { folders, emptyDuplicatePaths } = deduplicateFolders(candidates);
-
-    // Leere doppelt angelegte Standard-Ordner automatisch auf dem IMAP-Server aufräumen
-    for (const dupPath of emptyDuplicatePaths) {
-      try {
-        await client.mailboxDelete(dupPath);
-      } catch {
-        // Ignorieren, falls der Server das Löschen verweigert
-      }
-    }
-
+    const { folders } = deduplicateFolders(candidates);
     return folders;
   });
 }
