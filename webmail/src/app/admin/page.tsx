@@ -9,7 +9,9 @@ export default async function AdminPage() {
     redirect("/login");
   }
   if (session.role !== "admin") {
-    const check = await isAccountAdmin(session.email, session.password);
+    const check = await isAccountAdmin(session.email, session.password, {
+      allowEnvFallback: false,
+    });
     if (!check.isAdmin) {
       redirect("/mail");
     }

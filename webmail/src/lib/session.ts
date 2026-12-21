@@ -126,7 +126,9 @@ export async function requireAuthenticatedRequest(
   }
 
   if (options.requireAdmin && session.role !== "admin") {
-    const check = await isAccountAdmin(session.email, session.password);
+    const check = await isAccountAdmin(session.email, session.password, {
+      allowEnvFallback: false,
+    });
     if (!check.isAdmin) {
       return {
         error: NextResponse.json(

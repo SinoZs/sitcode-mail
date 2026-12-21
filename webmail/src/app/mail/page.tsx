@@ -12,7 +12,9 @@ export default async function MailPage() {
 
   let effectiveRole = session.role;
   if (effectiveRole !== "admin") {
-    const check = await isAccountAdmin(session.email, session.password);
+    const check = await isAccountAdmin(session.email, session.password, {
+      allowEnvFallback: false,
+    });
     if (check.isAdmin) {
       effectiveRole = "admin";
     }

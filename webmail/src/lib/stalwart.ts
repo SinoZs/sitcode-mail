@@ -117,7 +117,9 @@ export async function getAccountByEmail(email: string, auth?: StalwartAuth): Pro
 export async function isAccountAdmin(
   email: string,
   password?: string,
+  options?: { allowEnvFallback?: boolean },
 ): Promise<{ isAdmin: boolean; displayName: string }> {
+  const allowEnvFallback = options?.allowEnvFallback ?? true;
   // Zuerst mit den eigenen Login-Zugangsdaten des Nutzers gegen Stalwart prüfen
   // (funktioniert dauerhaft, auch nach persönlichen Passwortänderungen)
   if (password) {
@@ -131,8 +133,11 @@ export async function isAccountAdmin(
         };
       }
     } catch {
-      // Reguläre Benutzer haben keinen Zugriff auf x:Account/get -> Fallback auf Env-Admin
+      // Reguläre Benutzer haben keinen Zugriff auf x:Account/get -> optionaler Fallback auf Env-Admin
     }
+  }
+  if (!allowEnvFallback) {
+    return { isAdmin: false, displayName: email.split("@")[0] || email };
   }
   try {
     const acc = await getAccountByEmail(email);
