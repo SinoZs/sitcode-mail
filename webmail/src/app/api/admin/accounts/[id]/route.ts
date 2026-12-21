@@ -33,7 +33,10 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    await updateMailboxAccount(id, parsed.data);
+    await updateMailboxAccount(id, parsed.data, {
+      user: auth.session.email,
+      password: auth.session.password,
+    });
     recordAuditLog({
       actorEmail: auth.session.email,
       action: "admin_account_updated",
@@ -56,7 +59,10 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   const { id } = await context.params;
   try {
-    await deleteMailboxAccount(id);
+    await deleteMailboxAccount(id, {
+      user: auth.session.email,
+      password: auth.session.password,
+    });
     recordAuditLog({
       actorEmail: auth.session.email,
       action: "admin_account_deleted",

@@ -54,6 +54,7 @@ export async function POST(request: Request) {
       parsed.data.sourceLocalPart,
       `Weiterleitung -> ${parsed.data.targetEmails.join(", ")}`,
       existing?.stalwartGroupId,
+      { user: auth.session.email, password: auth.session.password },
     );
     upsertForwardingRule(sourceEmail, parsed.data.targetEmails, parsed.data.enabled, groupId || null);
 
@@ -88,7 +89,10 @@ export async function DELETE(request: Request) {
 
   const removed = deleteForwardingRule(parsed.data.id);
   if (removed?.stalwartGroupId) {
-    await deleteMailboxAccount(removed.stalwartGroupId).catch(() => {});
+    await deleteMailboxAccount(removed.stalwartGroupId, {
+      user: auth.session.email,
+      password: auth.session.password,
+    }).catch(() => {});
   }
 
   recordAuditLog({

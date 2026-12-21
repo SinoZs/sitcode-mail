@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { getEnv } from "./env";
-import { appendRawMessage, type MailCredentials } from "./imap";
+import { appendRawMessage, findSpecialUseFolder, type MailCredentials } from "./imap";
 import { htmlToPlainText, sanitizeOutgoingHtml } from "./sanitize";
 
 export type OutgoingAttachment = {
@@ -76,11 +76,12 @@ export async function sendMail(
   const mailOptions = buildMailOptions(creds, input);
   const info = await transporter.sendMail(mailOptions);
 
-  // Kopie im IMAP-Ordner "Sent" ablegen (ohne BCC-Header)
+  // Kopie im tatsächlichen IMAP-Sent-Ordner (z. B. "Sent Items" oder "Sent") ablegen (ohne BCC-Header)
   try {
+    const sentFolder = await findSpecialUseFolder(creds, "\\Sent", "Sent");
     const sentOptions = { ...mailOptions, bcc: undefined, messageId: info.messageId };
     const raw = await new MailComposer(sentOptions).compile().build();
-    await appendRawMessage(creds, "Sent", raw, ["\\Seen"]);
+    await appendRawMessage(creds, sentFolder, raw, ["\\Seen"]);
   } catch {
     // Versand war erfolgreich; Sent-Ablage nicht abbrechen lassen
   }

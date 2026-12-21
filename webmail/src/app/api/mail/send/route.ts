@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getEnv } from "@/lib/env";
-import { deleteMessages } from "@/lib/imap";
+import { deleteMessages, findSpecialUseFolder } from "@/lib/imap";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { requireAuthenticatedRequest } from "@/lib/session";
 import { sendMail, type OutgoingAttachment } from "@/lib/smtp";
@@ -127,7 +127,8 @@ export async function POST(request: Request) {
 
     // Falls aus einem Entwurf gesendet wurde, alten Entwurf entfernen
     if (draftUid) {
-      await deleteMessages(session, "Drafts", [draftUid], true).catch(() => {});
+      const draftsFolder = await findSpecialUseFolder(session, "\\Drafts", "Drafts");
+      await deleteMessages(session, draftsFolder, [draftUid], true).catch(() => {});
     }
 
     return NextResponse.json({ ok: true, messageId: result.messageId });

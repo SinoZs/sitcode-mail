@@ -63,7 +63,28 @@ export type MessageDetail = {
   attachments: AttachmentMeta[];
 };
 
-const STANDARD_FOLDERS = ["Sent", "Drafts", "Junk", "Trash", "Archive"];
+const STANDARD_FOLDER_SPECS: Array<{ specialUse: string; defaultPath: string }> = [
+  { specialUse: "\\Sent", defaultPath: "Sent" },
+  { specialUse: "\\Drafts", defaultPath: "Drafts" },
+  { specialUse: "\\Junk", defaultPath: "Junk" },
+  { specialUse: "\\Trash", defaultPath: "Trash" },
+  { specialUse: "\\Archive", defaultPath: "Archive" },
+];
+
+const AUTO_CLEANUP_DUPLICATE_PATHS = new Set([
+  "sent",
+  "sent items",
+  "sent messages",
+  "junk",
+  "junk mail",
+  "junk e-mail",
+  "spam",
+  "trash",
+  "deleted items",
+  "deleted messages",
+  "drafts",
+  "archive",
+]);
 
 function createImapClient(creds: MailCredentials): ImapFlow {
   const env = getEnv();
@@ -143,25 +164,138 @@ function detectSpecialUse(path: string, specialUse?: string): string | null {
   if (specialUse) return specialUse;
   const lower = path.toLowerCase();
   if (lower === "inbox") return "\\Inbox";
-  if (lower === "sent" || lower === "sent items" || lower === "gesendet") return "\\Sent";
+  if (lower === "sent" || lower === "sent items" || lower === "sent messages" || lower === "gesendet") {
+    return "\\Sent";
+  }
   if (lower === "drafts" || lower === "entwürfe") return "\\Drafts";
-  if (lower === "junk" || lower === "spam") return "\\Junk";
-  if (lower === "trash" || lower === "deleted items" || lower === "papierkorb") return "\\Trash";
+  if (lower === "junk" || lower === "junk mail" || lower === "junk e-mail" || lower === "spam") {
+    return "\\Junk";
+  }
+  if (
+    lower === "trash" ||
+    lower === "deleted items" ||
+    lower === "deleted messages" ||
+    lower === "papierkorb"
+  ) {
+    return "\\Trash";
+  }
   if (lower === "archive" || lower === "archiv") return "\\Archive";
   return null;
+}
+
+async function resolveSpecialUseFolder(
+  client: ImapFlow,
+  specialUse: string,
+  fallbackPath: string,
+): Promise<string> {
+  const boxes = await client.list();
+  const nativeMatch = boxes.find((b) => b.specialUse === specialUse);
+  if (nativeMatch) return nativeMatch.path;
+  const inferredMatch = boxes.find((b) => detectSpecialUse(b.path, b.specialUse) === specialUse);
+  if (inferredMatch) return inferredMatch.path;
+  return fallbackPath;
+}
+
+export async function findSpecialUseFolder(
+  creds: MailCredentials,
+  specialUse: string,
+  fallbackPath: string,
+): Promise<string> {
+  return withImap(creds, (client) => resolveSpecialUseFolder(client, specialUse, fallbackPath));
+}
+
+export type DeduplicateFolderCandidate = FolderInfo & { hasNativeSpecialUse?: boolean };
+
+export function deduplicateFolders(
+  candidates: DeduplicateFolderCandidate[],
+): { folders: FolderInfo[]; emptyDuplicatePaths: string[] } {
+  const bySpecialUse = new Map<string, DeduplicateFolderCandidate[]>();
+  for (const item of candidates) {
+    if (item.specialUse) {
+      const list = bySpecialUse.get(item.specialUse) ?? [];
+      list.push(item);
+      bySpecialUse.set(item.specialUse, list);
+    }
+  }
+
+  const primaryBySpecialUse = new Map<string, string>();
+  for (const [specialUse, list] of bySpecialUse.entries()) {
+    const sorted = [...list].sort((a, b) => {
+      const nativeDiff = Number(Boolean(b.hasNativeSpecialUse)) - Number(Boolean(a.hasNativeSpecialUse));
+      if (nativeDiff !== 0) return nativeDiff;
+      const totalDiff = b.total - a.total;
+      if (totalDiff !== 0) return totalDiff;
+      return a.path.localeCompare(b.path, "en");
+    });
+    primaryBySpecialUse.set(specialUse, sorted[0].path);
+  }
+
+  const folders: FolderInfo[] = [];
+  const emptyDuplicatePaths: string[] = [];
+
+  for (const item of candidates) {
+    if (item.specialUse && primaryBySpecialUse.get(item.specialUse) !== item.path) {
+      // Leerer doppelt angelegter Standard-Ordner -> ausblenden & zum Aufräumen vormerken
+      if (item.total === 0 && AUTO_CLEANUP_DUPLICATE_PATHS.has(item.path.toLowerCase())) {
+        emptyDuplicatePaths.push(item.path);
+        continue;
+      }
+      // Enthält Mails -> ohne doppeltes Special-Use-Label unter echtem Namen anzeigen (kein Datenverlust)
+      folders.push({
+        path: item.path,
+        name: item.name,
+        specialUse: null,
+        total: item.total,
+        unseen: item.unseen,
+      });
+      continue;
+    }
+
+    folders.push({
+      path: item.path,
+      name: item.name,
+      specialUse: item.specialUse,
+      total: item.total,
+      unseen: item.unseen,
+    });
+  }
+
+  const order: Record<string, number> = {
+    "\\Inbox": 0,
+    "\\Drafts": 1,
+    "\\Sent": 2,
+    "\\Archive": 3,
+    "\\Junk": 4,
+    "\\Trash": 5,
+  };
+
+  folders.sort((a, b) => {
+    const oa = a.specialUse && a.specialUse in order ? order[a.specialUse] : 99;
+    const ob = b.specialUse && b.specialUse in order ? order[b.specialUse] : 99;
+    if (oa !== ob) return oa - ob;
+    return a.path.localeCompare(b.path, "de");
+  });
+
+  return { folders, emptyDuplicatePaths };
 }
 
 export async function listFolders(creds: MailCredentials): Promise<FolderInfo[]> {
   return withImap(creds, async (client) => {
     let boxes = await client.list();
     const existingLower = new Set(boxes.map((b) => b.path.toLowerCase()));
+    const existingSpecialUses = new Set(
+      boxes.map((b) => detectSpecialUse(b.path, b.specialUse)).filter((s): s is string => Boolean(s)),
+    );
 
-    // Standard-Ordner automatisch anlegen, falls noch nicht vorhanden
+    // Standard-Ordner nur anlegen, wenn noch kein Ordner mit diesem Special-Use existiert
     let createdAny = false;
-    for (const folder of STANDARD_FOLDERS) {
-      if (!existingLower.has(folder.toLowerCase())) {
+    for (const spec of STANDARD_FOLDER_SPECS) {
+      if (
+        !existingSpecialUses.has(spec.specialUse) &&
+        !existingLower.has(spec.defaultPath.toLowerCase())
+      ) {
         try {
-          await client.mailboxCreate(folder);
+          await client.mailboxCreate(spec.defaultPath);
           createdAny = true;
         } catch {
           // Ordner existiert evtl. unter anderem Case oder Special-Use
@@ -172,7 +306,7 @@ export async function listFolders(creds: MailCredentials): Promise<FolderInfo[]>
       boxes = await client.list();
     }
 
-    const result: FolderInfo[] = [];
+    const candidates: DeduplicateFolderCandidate[] = [];
     for (const box of boxes) {
       let total = 0;
       let unseen = 0;
@@ -183,32 +317,28 @@ export async function listFolders(creds: MailCredentials): Promise<FolderInfo[]>
       } catch {
         // Non-selectable folder
       }
-      result.push({
+      candidates.push({
         path: box.path,
         name: box.name,
         specialUse: detectSpecialUse(box.path, box.specialUse),
+        hasNativeSpecialUse: Boolean(box.specialUse),
         total,
         unseen,
       });
     }
 
-    const order: Record<string, number> = {
-      "\\Inbox": 0,
-      "\\Drafts": 1,
-      "\\Sent": 2,
-      "\\Archive": 3,
-      "\\Junk": 4,
-      "\\Trash": 5,
-    };
+    const { folders, emptyDuplicatePaths } = deduplicateFolders(candidates);
 
-    result.sort((a, b) => {
-      const oa = a.specialUse && a.specialUse in order ? order[a.specialUse] : 99;
-      const ob = b.specialUse && b.specialUse in order ? order[b.specialUse] : 99;
-      if (oa !== ob) return oa - ob;
-      return a.path.localeCompare(b.path, "de");
-    });
+    // Leere doppelt angelegte Standard-Ordner automatisch auf dem IMAP-Server aufräumen
+    for (const dupPath of emptyDuplicatePaths) {
+      try {
+        await client.mailboxDelete(dupPath);
+      } catch {
+        // Ignorieren, falls der Server das Löschen verweigert
+      }
+    }
 
-    return result;
+    return folders;
   });
 }
 
@@ -487,19 +617,20 @@ export async function deleteMessages(
 ): Promise<void> {
   if (uids.length === 0) return;
   const range = uids.join(",");
-  const isTrash = folder.toLowerCase() === "trash" || folder.toLowerCase() === "papierkorb";
+  const isTrash = detectSpecialUse(folder) === "\\Trash";
 
   await withImap(creds, async (client) => {
+    const trashPath = await resolveSpecialUseFolder(client, "\\Trash", "Trash");
     const lock = await client.getMailboxLock(folder);
     try {
-      if (permanent || isTrash) {
+      if (permanent || isTrash || folder.toLowerCase() === trashPath.toLowerCase()) {
         await client.messageDelete(range, { uid: true });
       } else {
         try {
-          await client.messageMove(range, "Trash", { uid: true });
+          await client.messageMove(range, trashPath, { uid: true });
         } catch {
-          await client.mailboxCreate("Trash");
-          await client.messageMove(range, "Trash", { uid: true });
+          await client.mailboxCreate(trashPath);
+          await client.messageMove(range, trashPath, { uid: true });
         }
       }
     } finally {

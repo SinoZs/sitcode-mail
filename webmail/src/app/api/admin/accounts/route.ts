@@ -14,7 +14,10 @@ export async function GET(request: Request) {
   if ("error" in auth) return auth.error;
 
   try {
-    const accounts = await listAccounts();
+    const accounts = await listAccounts({
+      user: auth.session.email,
+      password: auth.session.password,
+    });
     const users = accounts
       .filter((a) => a["@type"] === "User")
       .map((a) => ({
@@ -68,7 +71,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const created = await createMailboxAccount(parsed.data);
+    const created = await createMailboxAccount(parsed.data, {
+      user: auth.session.email,
+      password: auth.session.password,
+    });
     recordAuditLog({
       actorEmail: auth.session.email,
       action: "admin_account_created",

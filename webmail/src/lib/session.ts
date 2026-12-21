@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { decryptString, encryptString, generateRandomToken, timingSafeEqualStr } from "./crypto";
 import { getEnv } from "./env";
+import { isAccountAdmin } from "./stalwart";
 
 export const SESSION_COOKIE_NAME = "sitcode_mail_session";
 export const CSRF_COOKIE_NAME = "sitcode_mail_csrf";
@@ -125,12 +126,15 @@ export async function requireAuthenticatedRequest(
   }
 
   if (options.requireAdmin && session.role !== "admin") {
-    return {
-      error: NextResponse.json(
-        { error: "Administratorrechte erforderlich." },
-        { status: 403 },
-      ),
-    };
+    const check = await isAccountAdmin(session.email, session.password);
+    if (!check.isAdmin) {
+      return {
+        error: NextResponse.json(
+          { error: "Administratorrechte erforderlich." },
+          { status: 403 },
+        ),
+      };
+    }
   }
 
   const checkCsrf = options.checkCsrf ?? request.method !== "GET";

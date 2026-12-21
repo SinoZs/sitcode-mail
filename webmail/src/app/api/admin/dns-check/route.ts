@@ -11,7 +11,10 @@ export async function GET(request: Request) {
   if ("error" in auth) return auth.error;
 
   try {
-    const [checks, domain] = await Promise.all([runDnsChecks(), getPrimaryDomain().catch(() => null)]);
+    const [checks, domain] = await Promise.all([
+      runDnsChecks(),
+      getPrimaryDomain({ user: auth.session.email, password: auth.session.password }).catch(() => null),
+    ]);
     return NextResponse.json({
       checks,
       dnsZoneFile: domain?.dnsZoneFile || null,
