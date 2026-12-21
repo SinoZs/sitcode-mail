@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { AdminDashboard } from "@/components/AdminDashboard";
 import { getSession } from "@/lib/session";
+import { isAccountAdmin } from "@/lib/stalwart";
 
 export default async function AdminPage() {
   const session = await getSession();
@@ -8,7 +9,12 @@ export default async function AdminPage() {
     redirect("/login");
   }
   if (session.role !== "admin") {
-    redirect("/mail");
+    const check = await isAccountAdmin(session.email, session.password, {
+      allowEnvFallback: false,
+    });
+    if (!check.isAdmin) {
+      redirect("/mail");
+    }
   }
 
   return <AdminDashboard adminEmail={session.email} />;

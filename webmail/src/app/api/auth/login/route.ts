@@ -104,7 +104,7 @@ export async function POST(request: Request) {
 
   resetRateLimit(userKey);
 
-  const { isAdmin, displayName } = await isAccountAdmin(email);
+  const { isAdmin, displayName } = await isAccountAdmin(email, password);
   const session = createSessionPayload({
     email,
     password,

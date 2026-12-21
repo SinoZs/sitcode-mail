@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { appendRawMessage, deleteMessages } from "@/lib/imap";
+import { appendRawMessage, deleteMessages, findSpecialUseFolder } from "@/lib/imap";
 import { requireAuthenticatedRequest } from "@/lib/session";
 import { buildDraftMime } from "@/lib/smtp";
 
@@ -32,10 +32,11 @@ export async function POST(request: Request) {
       displayName: auth.session.displayName,
     });
 
-    const newUid = await appendRawMessage(auth.session, "Drafts", raw, ["\\Draft", "\\Seen"]);
+    const draftsFolder = await findSpecialUseFolder(auth.session, "\\Drafts", "Drafts");
+    const newUid = await appendRawMessage(auth.session, draftsFolder, raw, ["\\Draft", "\\Seen"]);
 
     if (parsed.data.previousUid) {
-      await deleteMessages(auth.session, "Drafts", [parsed.data.previousUid], true).catch(() => {});
+      await deleteMessages(auth.session, draftsFolder, [parsed.data.previousUid], true).catch(() => {});
     }
 
     return NextResponse.json({ ok: true, uid: newUid });

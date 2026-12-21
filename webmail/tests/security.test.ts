@@ -147,3 +147,37 @@ describe("App-Datenbank (SQLite)", () => {
     }
   });
 });
+
+describe("IMAP Ordner-Deduplizierung", () => {
+  it("entfernt leere doppelte Standard-Ordner (Sent/Junk/Trash) neben Stalwart Special-Use-Ordnern", async () => {
+    const { deduplicateFolders } = await import("../src/lib/imap");
+    const { folders, emptyDuplicatePaths } = deduplicateFolders([
+      { path: "INBOX", name: "INBOX", specialUse: "\\Inbox", hasNativeSpecialUse: true, total: 5, unseen: 2 },
+      { path: "Sent Items", name: "Sent Items", specialUse: "\\Sent", hasNativeSpecialUse: true, total: 1, unseen: 0 },
+      { path: "Sent", name: "Sent", specialUse: "\\Sent", hasNativeSpecialUse: false, total: 0, unseen: 0 },
+      { path: "Junk Mail", name: "Junk Mail", specialUse: "\\Junk", hasNativeSpecialUse: true, total: 0, unseen: 0 },
+      { path: "Junk", name: "Junk", specialUse: "\\Junk", hasNativeSpecialUse: false, total: 0, unseen: 0 },
+      { path: "Deleted Items", name: "Deleted Items", specialUse: "\\Trash", hasNativeSpecialUse: true, total: 0, unseen: 0 },
+      { path: "Trash", name: "Trash", specialUse: "\\Trash", hasNativeSpecialUse: false, total: 0, unseen: 0 },
+    ]);
+
+    expect(folders.filter((f) => f.specialUse === "\\Sent")).toHaveLength(1);
+    expect(folders.filter((f) => f.specialUse === "\\Junk")).toHaveLength(1);
+    expect(folders.filter((f) => f.specialUse === "\\Trash")).toHaveLength(1);
+    expect(folders.find((f) => f.specialUse === "\\Sent")?.path).toBe("Sent Items");
+    expect(emptyDuplicatePaths).toEqual(["Sent", "Junk", "Trash"]);
+  });
+
+  it("behält nicht-leere Zweit-Ordner ohne Datenverlust unter ihrem echten Namen", async () => {
+    const { deduplicateFolders } = await import("../src/lib/imap");
+    const { folders, emptyDuplicatePaths } = deduplicateFolders([
+      { path: "Sent Items", name: "Sent Items", specialUse: "\\Sent", hasNativeSpecialUse: true, total: 3, unseen: 0 },
+      { path: "Sent", name: "Sent", specialUse: "\\Sent", hasNativeSpecialUse: false, total: 2, unseen: 0 },
+    ]);
+
+    expect(emptyDuplicatePaths).toEqual([]);
+    expect(folders).toHaveLength(2);
+    expect(folders.filter((f) => f.specialUse === "\\Sent")).toHaveLength(1);
+    expect(folders.find((f) => f.path === "Sent")?.specialUse).toBeNull();
+  });
+});

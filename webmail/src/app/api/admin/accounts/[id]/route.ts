@@ -3,8 +3,12 @@ import { z } from "zod";
 import { anonymizeIp } from "@/lib/crypto";
 import { recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rate-limit";
-import { requireAuthenticatedRequest } from "@/lib/session";
-import { deleteMailboxAccount, updateMailboxAccount } from "@/lib/stalwart";
+import {
+  attachSessionCookies,
+  createSessionPayload,
+  requireAuthenticatedRequest,
+} from "@/lib/session";
+import { deleteMailboxAccount, getAccountByEmail, updateMailboxAccount } from "@/lib/stalwart";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -33,7 +37,15 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    await updateMailboxAccount(id, parsed.data);
+    const stalwartAuth = {
+      user: auth.session.email,
+      password: auth.session.password,
+    };
+    const selfAccount = parsed.data.newPassword
+      ? await getAccountByEmail(auth.session.email, stalwartAuth).catch(() => null)
+      : null;
+
+    await updateMailboxAccount(id, parsed.data, stalwartAuth);
     recordAuditLog({
       actorEmail: auth.session.email,
       action: "admin_account_updated",
@@ -41,7 +53,18 @@ export async function PATCH(request: Request, context: RouteContext) {
       ipHash: anonymizeIp(getClientIp(request)),
       details: Object.keys(parsed.data).join(","),
     });
-    return NextResponse.json({ ok: true });
+
+    const response = NextResponse.json({ ok: true });
+    if (parsed.data.newPassword && selfAccount?.id === id) {
+      const nextSession = createSessionPayload({
+        email: auth.session.email,
+        password: parsed.data.newPassword,
+        displayName: parsed.data.displayName?.trim() || auth.session.displayName,
+        role: auth.session.role,
+      });
+      attachSessionCookies(response, nextSession);
+    }
+    return response;
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Aktualisierung fehlgeschlagen." },
@@ -56,7 +79,10 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   const { id } = await context.params;
   try {
-    await deleteMailboxAccount(id);
+    await deleteMailboxAccount(id, {
+      user: auth.session.email,
+      password: auth.session.password,
+    });
     recordAuditLog({
       actorEmail: auth.session.email,
       action: "admin_account_deleted",

@@ -49,13 +49,18 @@ export type StalwartListener = {
   implicitTls: boolean;
 };
 
+export type StalwartAuth = {
+  user: string;
+  password: string;
+};
+
 function buildBasicAuth(user: string, password: string): string {
   return "Basic " + Buffer.from(`${user}:${password}`, "utf8").toString("base64");
 }
 
 async function stalwartJmap(
   methodCalls: JmapMethodCall[],
-  overrideAuth?: { user: string; password: string },
+  overrideAuth?: StalwartAuth,
 ): Promise<JmapMethodResponse[]> {
   const env = getEnv();
   const user = overrideAuth?.user ?? env.stalwartAdminUser;
@@ -87,29 +92,53 @@ async function stalwartJmap(
   return json.methodResponses ?? [];
 }
 
-export async function listDomains(): Promise<StalwartDomain[]> {
-  const [[, res]] = await stalwartJmap([["x:Domain/get", { ids: null }, "d1"]]);
+export async function listDomains(auth?: StalwartAuth): Promise<StalwartDomain[]> {
+  const [[, res]] = await stalwartJmap([["x:Domain/get", { ids: null }, "d1"]], auth);
   return (res.list as StalwartDomain[]) ?? [];
 }
 
-export async function getPrimaryDomain(): Promise<StalwartDomain | null> {
+export async function getPrimaryDomain(auth?: StalwartAuth): Promise<StalwartDomain | null> {
   const env = getEnv();
-  const domains = await listDomains();
+  const domains = await listDomains(auth);
   return domains.find((d) => d.name.toLowerCase() === env.mailDomain.toLowerCase()) ?? domains[0] ?? null;
 }
 
-export async function listAccounts(): Promise<StalwartAccount[]> {
-  const [[, res]] = await stalwartJmap([["x:Account/get", { ids: null }, "a1"]]);
+export async function listAccounts(auth?: StalwartAuth): Promise<StalwartAccount[]> {
+  const [[, res]] = await stalwartJmap([["x:Account/get", { ids: null }, "a1"]], auth);
   return (res.list as StalwartAccount[]) ?? [];
 }
 
-export async function getAccountByEmail(email: string): Promise<StalwartAccount | null> {
-  const accounts = await listAccounts();
+export async function getAccountByEmail(email: string, auth?: StalwartAuth): Promise<StalwartAccount | null> {
+  const accounts = await listAccounts(auth);
   const lower = email.toLowerCase();
   return accounts.find((a) => a.emailAddress?.toLowerCase() === lower) ?? null;
 }
 
-export async function isAccountAdmin(email: string): Promise<{ isAdmin: boolean; displayName: string }> {
+export async function isAccountAdmin(
+  email: string,
+  password?: string,
+  options?: { allowEnvFallback?: boolean },
+): Promise<{ isAdmin: boolean; displayName: string }> {
+  const allowEnvFallback = options?.allowEnvFallback ?? true;
+  // Zuerst mit den eigenen Login-Zugangsdaten des Nutzers gegen Stalwart prüfen
+  // (funktioniert dauerhaft, auch nach persönlichen Passwortänderungen)
+  if (password) {
+    try {
+      const acc = await getAccountByEmail(email, { user: email, password });
+      if (acc) {
+        const roleType = acc.roles?.["@type"] || "User";
+        return {
+          isAdmin: roleType === "Admin" || roleType === "SystemAdmin" || roleType === "SuperAdmin",
+          displayName: acc.description || acc.name || email,
+        };
+      }
+    } catch {
+      // Reguläre Benutzer haben keinen Zugriff auf x:Account/get -> optionaler Fallback auf Env-Admin
+    }
+  }
+  if (!allowEnvFallback) {
+    return { isAdmin: false, displayName: email.split("@")[0] || email };
+  }
   try {
     const acc = await getAccountByEmail(email);
     if (!acc) return { isAdmin: false, displayName: email.split("@")[0] || email };
@@ -123,15 +152,18 @@ export async function isAccountAdmin(email: string): Promise<{ isAdmin: boolean;
   }
 }
 
-export async function createMailboxAccount(params: {
-  localPart: string;
-  password: string;
-  displayName?: string;
-  isAdmin?: boolean;
-  quotaMb?: number;
-  aliases?: string[];
-}): Promise<StalwartAccount> {
-  const domain = await getPrimaryDomain();
+export async function createMailboxAccount(
+  params: {
+    localPart: string;
+    password: string;
+    displayName?: string;
+    isAdmin?: boolean;
+    quotaMb?: number;
+    aliases?: string[];
+  },
+  auth?: StalwartAuth,
+): Promise<StalwartAccount> {
+  const domain = await getPrimaryDomain(auth);
   if (!domain) throw new Error("Keine Hauptdomain in Stalwart konfiguriert.");
 
   const aliasesObj: Record<string, { name: string; domainId: string; enable: boolean }> = {};
@@ -147,31 +179,34 @@ export async function createMailboxAccount(params: {
     quotas.maxDiskQuota = params.quotaMb * 1024 * 1024;
   }
 
-  const [[, res]] = await stalwartJmap([
+  const [[, res]] = await stalwartJmap(
     [
-      "x:Account/set",
-      {
-        create: {
-          newAcc: {
-            "@type": "User",
-            name: params.localPart.trim().toLowerCase(),
-            domainId: domain.id,
-            description: params.displayName?.trim() || null,
-            roles: { "@type": params.isAdmin ? "Admin" : "User" },
-            credentials: {
-              0: {
-                "@type": "Password",
-                secret: params.password,
+      [
+        "x:Account/set",
+        {
+          create: {
+            newAcc: {
+              "@type": "User",
+              name: params.localPart.trim().toLowerCase(),
+              domainId: domain.id,
+              description: params.displayName?.trim() || null,
+              roles: { "@type": params.isAdmin ? "Admin" : "User" },
+              credentials: {
+                0: {
+                  "@type": "Password",
+                  secret: params.password,
+                },
               },
+              aliases: aliasesObj,
+              quotas,
             },
-            aliases: aliasesObj,
-            quotas,
           },
         },
-      },
-      "c1",
+        "c1",
+      ],
     ],
-  ]);
+    auth,
+  );
 
   const notCreated = res.notCreated as Record<string, { description?: string }> | undefined;
   if (notCreated?.newAcc) {
@@ -182,7 +217,7 @@ export async function createMailboxAccount(params: {
   const id = created?.newAcc?.id;
   if (!id) throw new Error("Keine Konto-ID von Stalwart erhalten.");
 
-  const [[, fetched]] = await stalwartJmap([["x:Account/get", { ids: [id] }, "g1"]]);
+  const [[, fetched]] = await stalwartJmap([["x:Account/get", { ids: [id] }, "g1"]], auth);
   const list = (fetched.list as StalwartAccount[]) ?? [];
   return list[0];
 }
@@ -197,8 +232,9 @@ export async function updateMailboxAccount(
     newPassword?: string;
     disabled?: boolean;
   },
+  auth?: StalwartAuth,
 ): Promise<void> {
-  const domain = await getPrimaryDomain();
+  const domain = await getPrimaryDomain(auth);
   if (!domain) throw new Error("Keine Hauptdomain gefunden.");
 
   const updateBody: Record<string, unknown> = {};
@@ -245,9 +281,10 @@ export async function updateMailboxAccount(
     updateBody.credentials = {};
   }
 
-  const [[, res]] = await stalwartJmap([
-    ["x:Account/set", { update: { [id]: updateBody } }, "u1"],
-  ]);
+  const [[, res]] = await stalwartJmap(
+    [["x:Account/set", { update: { [id]: updateBody } }, "u1"]],
+    auth,
+  );
 
   const notUpdated = res.notUpdated as Record<string, { description?: string }> | undefined;
   if (notUpdated?.[id]) {
@@ -255,8 +292,8 @@ export async function updateMailboxAccount(
   }
 }
 
-export async function deleteMailboxAccount(id: string): Promise<void> {
-  const [[, res]] = await stalwartJmap([["x:Account/set", { destroy: [id] }, "d1"]]);
+export async function deleteMailboxAccount(id: string, auth?: StalwartAuth): Promise<void> {
+  const [[, res]] = await stalwartJmap([["x:Account/set", { destroy: [id] }, "d1"]], auth);
   const notDestroyed = res.notDestroyed as Record<string, { description?: string }> | undefined;
   if (notDestroyed?.[id]) {
     throw new Error(notDestroyed[id].description || "Konto konnte nicht gelöscht werden.");
@@ -267,64 +304,74 @@ export async function createOrUpdateForwardingGroup(
   sourceLocalPart: string,
   description: string,
   existingGroupId?: string | null,
+  auth?: StalwartAuth,
 ): Promise<string> {
-  const domain = await getPrimaryDomain();
+  const domain = await getPrimaryDomain(auth);
   if (!domain) throw new Error("Keine Hauptdomain gefunden.");
 
   if (existingGroupId) {
-    await stalwartJmap([
+    await stalwartJmap(
+      [
+        [
+          "x:Account/set",
+          {
+            update: {
+              [existingGroupId]: {
+                description,
+              },
+            },
+          },
+          "g_upd",
+        ],
+      ],
+      auth,
+    );
+    return existingGroupId;
+  }
+
+  const [[, res]] = await stalwartJmap(
+    [
       [
         "x:Account/set",
         {
-          update: {
-            [existingGroupId]: {
+          create: {
+            fwd1: {
+              "@type": "Group",
+              name: sourceLocalPart.trim().toLowerCase(),
+              domainId: domain.id,
               description,
             },
           },
         },
-        "g_upd",
+        "g_new",
       ],
-    ]);
-    return existingGroupId;
-  }
-
-  const [[, res]] = await stalwartJmap([
-    [
-      "x:Account/set",
-      {
-        create: {
-          fwd1: {
-            "@type": "Group",
-            name: sourceLocalPart.trim().toLowerCase(),
-            domainId: domain.id,
-            description,
-          },
-        },
-      },
-      "g_new",
     ],
-  ]);
+    auth,
+  );
 
   const created = res.created as Record<string, { id: string }> | undefined;
   return created?.fwd1?.id || "";
 }
 
-export async function listQueuedMessages(): Promise<StalwartQueuedMessage[]> {
-  const [[, res]] = await stalwartJmap([["x:QueuedMessage/get", { ids: null }, "q1"]]);
+export async function listQueuedMessages(auth?: StalwartAuth): Promise<StalwartQueuedMessage[]> {
+  const [[, res]] = await stalwartJmap([["x:QueuedMessage/get", { ids: null }, "q1"]], auth);
   return (res.list as StalwartQueuedMessage[]) ?? [];
 }
 
-export async function deleteQueuedMessage(id: string): Promise<void> {
-  await stalwartJmap([["x:QueuedMessage/set", { destroy: [id] }, "qd1"]]);
+export async function deleteQueuedMessage(id: string, auth?: StalwartAuth): Promise<void> {
+  await stalwartJmap([["x:QueuedMessage/set", { destroy: [id] }, "qd1"]], auth);
 }
 
-export async function getServerStatus() {
-  const responses = await stalwartJmap([
-    ["x:NetworkListener/get", { ids: null }, "l1"],
-    ["x:Domain/get", { ids: null }, "d1"],
-    ["x:Account/get", { ids: null }, "a1"],
-    ["x:QueuedMessage/get", { ids: null }, "q1"],
-  ]);
+export async function getServerStatus(auth?: StalwartAuth) {
+  const responses = await stalwartJmap(
+    [
+      ["x:NetworkListener/get", { ids: null }, "l1"],
+      ["x:Domain/get", { ids: null }, "d1"],
+      ["x:Account/get", { ids: null }, "a1"],
+      ["x:QueuedMessage/get", { ids: null }, "q1"],
+    ],
+    auth,
+  );
 
   const listeners = (responses[0]?.[1]?.list as StalwartListener[]) ?? [];
   const domains = (responses[1]?.[1]?.list as StalwartDomain[]) ?? [];

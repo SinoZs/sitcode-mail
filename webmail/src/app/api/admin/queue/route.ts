@@ -14,7 +14,10 @@ export async function GET(request: Request) {
   if ("error" in auth) return auth.error;
 
   try {
-    const queue = await listQueuedMessages();
+    const queue = await listQueuedMessages({
+      user: auth.session.email,
+      password: auth.session.password,
+    });
     return NextResponse.json({ queue });
   } catch (err) {
     return NextResponse.json(
@@ -38,7 +41,10 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    await deleteQueuedMessage(parsed.data.id);
+    await deleteQueuedMessage(parsed.data.id, {
+      user: auth.session.email,
+      password: auth.session.password,
+    });
     recordAuditLog({
       actorEmail: auth.session.email,
       action: "admin_queue_deleted",

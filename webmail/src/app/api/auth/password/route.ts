@@ -37,12 +37,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Aktuelles Passwort ist falsch." }, { status: 401 });
   }
 
-  const account = await getAccountByEmail(session.email);
+  const stalwartAuth =
+    session.role === "admin"
+      ? { user: session.email, password: parsed.data.currentPassword }
+      : undefined;
+
+  const account = await getAccountByEmail(session.email, stalwartAuth);
   if (!account) {
     return NextResponse.json({ error: "Postfach in Stalwart nicht gefunden." }, { status: 404 });
   }
 
-  await updateMailboxAccount(account.id, { newPassword: parsed.data.newPassword });
+  await updateMailboxAccount(account.id, { newPassword: parsed.data.newPassword }, stalwartAuth);
 
   recordAuditLog({
     actorEmail: session.email,

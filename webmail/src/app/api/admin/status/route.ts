@@ -13,7 +13,10 @@ export async function GET(request: Request) {
   if ("error" in auth) return auth.error;
 
   try {
-    const status = await getServerStatus();
+    const status = await getServerStatus({
+      user: auth.session.email,
+      password: auth.session.password,
+    });
     const env = getEnv();
 
     // Spam-Ordner-Statistik des Admin-Postfachs + Audit-Logs
