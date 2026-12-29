@@ -5,6 +5,7 @@ import {
   Bold,
   Italic,
   List,
+  ListOrdered,
   Loader2,
   Paperclip,
   Quote,
@@ -104,7 +105,19 @@ export function ComposerModal({
   }
 
   function execFormat(cmd: string, value?: string) {
-    editorRef.current?.focus();
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editor.contains(sel.anchorNode)) {
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(true);
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+
     document.execCommand(cmd, false, value);
   }
 
@@ -244,6 +257,7 @@ export function ComposerModal({
         <div className="flex flex-wrap items-center gap-1 border-b border-line-soft bg-bg-2/70 px-3 py-1.5">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat("bold")}
             title="Fett"
             className="btn-ghost size-8 p-0"
@@ -252,6 +266,7 @@ export function ComposerModal({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat("italic")}
             title="Kursiv"
             className="btn-ghost size-8 p-0"
@@ -260,6 +275,7 @@ export function ComposerModal({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat("underline")}
             title="Unterstrichen"
             className="btn-ghost size-8 p-0"
@@ -268,6 +284,7 @@ export function ComposerModal({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat("insertUnorderedList")}
             title="Aufzählung"
             className="btn-ghost size-8 p-0"
@@ -276,6 +293,16 @@ export function ComposerModal({
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => execFormat("insertOrderedList")}
+            title="Nummerierte Liste"
+            className="btn-ghost size-8 p-0"
+          >
+            <ListOrdered className="size-4" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => execFormat("formatBlock", "blockquote")}
             title="Zitat"
             className="btn-ghost size-8 p-0"

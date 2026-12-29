@@ -19,7 +19,7 @@ import {
   upsertForwardingRule,
 } from "@/lib/db";
 import { checkRateLimit, resetRateLimit } from "@/lib/rate-limit";
-import { sanitizeEmailHtml, sanitizeOutgoingHtml } from "@/lib/sanitize";
+import { htmlToPlainText, sanitizeEmailHtml, sanitizeOutgoingHtml } from "@/lib/sanitize";
 import { createSessionPayload, decodeSessionCookie, encodeSessionCookie } from "@/lib/session";
 import { buildOtpAuthUri, generateTotpCode, generateTotpSecret, verifyTotpCode } from "@/lib/totp";
 
@@ -114,6 +114,32 @@ describe("HTML-Sanitizing & Tracking-Bilder-Blocker", () => {
     expect(clean).toContain("<b>Hallo</b>");
     expect(clean).not.toContain("<script");
     expect(clean).toContain('rel="noopener noreferrer"');
+  });
+
+  it("behält Start- und Listenwerte bei nummerierten Listen im HTML-Filter", () => {
+    const incoming = sanitizeEmailHtml('<ol start="3"><li>Drei</li><li value="7">Sieben</li></ol>');
+    expect(incoming.html).toContain('start="3"');
+    expect(incoming.html).toContain('value="7"');
+
+    const outgoing = sanitizeOutgoingHtml('<ol start="4"><li>Vier</li></ol>');
+    expect(outgoing).toContain('start="4"');
+  });
+
+  it("übernimmt Aufzählungen und nummerierte Listen sauber in Reintext", () => {
+    const ordered = htmlToPlainText('<p>Aufgaben:</p><ol><li>Erster Punkt</li><li>Zweiter Punkt</li></ol>');
+    expect(ordered).toContain("1. Erster Punkt\n2. Zweiter Punkt");
+
+    const continued = htmlToPlainText('<ol start="3"><li>Drei</li><li value="7">Sieben</li><li>Acht</li></ol>');
+    expect(continued).toBe("3. Drei\n7. Sieben\n8. Acht");
+
+    const nested = htmlToPlainText("<ul><li>A<ul><li>A1</li><li>A2</li></ul></li><li>B</li></ul>");
+    expect(nested).toBe("- A\n  - A1\n  - A2\n- B");
+
+    const reversed = htmlToPlainText("<ol reversed><li>Drei</li><li>Zwei</li><li>Eins</li></ol>");
+    expect(reversed).toBe("3. Drei\n2. Zwei\n1. Eins");
+
+    const trailingAfterSublist = htmlToPlainText("<ul><li>Parent<ul><li>Child</li></ul>Nachsatz</li><li>Weiter</li></ul>");
+    expect(trailingAfterSublist).toBe("- Parent\n  - Child\nNachsatz\n- Weiter");
   });
 });
 
