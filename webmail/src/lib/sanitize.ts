@@ -176,58 +176,96 @@ export function sanitizeOutgoingHtml(rawHtml: string): string {
   });
 }
 
+function countDirectListItems(html: string, startIndex: number): number {
+  const tagRegex = /<(\/?)(ol|ul|li)\b[^>]*>/gi;
+  tagRegex.lastIndex = startIndex;
+  let depth = 0;
+  let count = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tagRegex.exec(html)) !== null) {
+    const isClosing = m[1] === "/";
+    const tag = m[2].toLowerCase();
+    if (tag === "ol" || tag === "ul") {
+      if (isClosing) {
+        if (depth === 0) break;
+        depth -= 1;
+      } else {
+        depth += 1;
+      }
+    } else if (!isClosing && depth === 0) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export function htmlToPlainText(html: string): string {
   const listStack: Array<{ type: "ol" | "ul"; counter: number; step: number }> = [];
 
-  const withLists = html.replace(/<(\/?)(ol|ul|li)\b([^>]*)>/gi, (_match, closing: string, rawTag: string, attrs: string) => {
-    const tag = rawTag.toLowerCase();
-    const isClosing = closing === "/";
+  const withLists = html.replace(
+    /<(\/?)(ol|ul|li)\b([^>]*)>/gi,
+    (match, closing: string, rawTag: string, attrs: string, offset: number, full: string) => {
+      const tag = rawTag.toLowerCase();
+      const isClosing = closing === "/";
 
-    if (tag === "ol") {
-      if (isClosing) {
-        if (listStack.length > 0) listStack.pop();
-        return listStack.length === 0 ? "\n" : "";
-      }
-      const startMatch = attrs.match(/\bstart\s*=\s*(?:"(-?\d+)"|'(-?\d+)'|(-?\d+))/i);
-      const startNum = startMatch ? Number.parseInt(startMatch[1] ?? startMatch[2] ?? startMatch[3], 10) : 1;
-      const reversed = /\breversed\b/i.test(attrs);
-      listStack.push({
-        type: "ol",
-        counter: Number.isFinite(startNum) ? startNum : 1,
-        step: reversed ? -1 : 1,
-      });
-      return "";
-    }
-
-    if (tag === "ul") {
-      if (isClosing) {
-        if (listStack.length > 0) listStack.pop();
-        return listStack.length === 0 ? "\n" : "";
-      }
-      listStack.push({ type: "ul", counter: 0, step: 1 });
-      return "";
-    }
-
-    // li
-    if (isClosing) {
-      return "";
-    }
-    const indent = "  ".repeat(Math.max(0, listStack.length - 1));
-    const current = listStack[listStack.length - 1];
-    if (current?.type === "ol") {
-      const valMatch = attrs.match(/\bvalue\s*=\s*(?:"(-?\d+)"|'(-?\d+)'|(-?\d+))/i);
-      if (valMatch) {
-        const parsed = Number.parseInt(valMatch[1] ?? valMatch[2] ?? valMatch[3], 10);
-        if (Number.isFinite(parsed)) {
-          current.counter = parsed;
+      if (tag === "ol") {
+        if (isClosing) {
+          if (listStack.length > 0) listStack.pop();
+          if (listStack.length === 0) return "\n";
+          const rest = full.slice(offset + match.length);
+          return /^\s*(?:<\/li>|<(?:li|ol|ul)\b)/i.test(rest) ? "" : `\n${"  ".repeat(listStack.length - 1)}`;
         }
+        const startMatch = attrs.match(/\bstart\s*=\s*(?:"(-?\d+)"|'(-?\d+)'|(-?\d+))/i);
+        const reversed = /\breversed\b/i.test(attrs);
+        let startNum: number;
+        if (startMatch) {
+          const parsed = Number.parseInt(startMatch[1] ?? startMatch[2] ?? startMatch[3], 10);
+          startNum = Number.isFinite(parsed) ? parsed : 1;
+        } else if (reversed) {
+          startNum = Math.max(1, countDirectListItems(full, offset + match.length));
+        } else {
+          startNum = 1;
+        }
+        listStack.push({
+          type: "ol",
+          counter: startNum,
+          step: reversed ? -1 : 1,
+        });
+        return "";
       }
-      const marker = `${indent}${current.counter}. `;
-      current.counter += current.step;
-      return `\n${marker}`;
-    }
-    return `\n${indent}- `;
-  });
+
+      if (tag === "ul") {
+        if (isClosing) {
+          if (listStack.length > 0) listStack.pop();
+          if (listStack.length === 0) return "\n";
+          const rest = full.slice(offset + match.length);
+          return /^\s*(?:<\/li>|<(?:li|ol|ul)\b)/i.test(rest) ? "" : `\n${"  ".repeat(listStack.length - 1)}`;
+        }
+        listStack.push({ type: "ul", counter: 0, step: 1 });
+        return "";
+      }
+
+      // li
+      if (isClosing) {
+        return "";
+      }
+      const indent = "  ".repeat(Math.max(0, listStack.length - 1));
+      const current = listStack[listStack.length - 1];
+      if (current?.type === "ol") {
+        const valMatch = attrs.match(/\bvalue\s*=\s*(?:"(-?\d+)"|'(-?\d+)'|(-?\d+))/i);
+        if (valMatch) {
+          const parsed = Number.parseInt(valMatch[1] ?? valMatch[2] ?? valMatch[3], 10);
+          if (Number.isFinite(parsed)) {
+            current.counter = parsed;
+          }
+        }
+        const marker = `${indent}${current.counter}. `;
+        current.counter += current.step;
+        return `\n${marker}`;
+      }
+      return `\n${indent}- `;
+    },
+  );
 
   return withLists
     .replace(/<br\s*\/?>/gi, "\n")

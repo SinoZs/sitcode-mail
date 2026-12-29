@@ -134,6 +134,12 @@ describe("HTML-Sanitizing & Tracking-Bilder-Blocker", () => {
 
     const nested = htmlToPlainText("<ul><li>A<ul><li>A1</li><li>A2</li></ul></li><li>B</li></ul>");
     expect(nested).toBe("- A\n  - A1\n  - A2\n- B");
+
+    const reversed = htmlToPlainText("<ol reversed><li>Drei</li><li>Zwei</li><li>Eins</li></ol>");
+    expect(reversed).toBe("3. Drei\n2. Zwei\n1. Eins");
+
+    const trailingAfterSublist = htmlToPlainText("<ul><li>Parent<ul><li>Child</li></ul>Nachsatz</li><li>Weiter</li></ul>");
+    expect(trailingAfterSublist).toBe("- Parent\n  - Child\nNachsatz\n- Weiter");
   });
 });
 
