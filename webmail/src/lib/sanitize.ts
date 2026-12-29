@@ -177,9 +177,61 @@ export function sanitizeOutgoingHtml(rawHtml: string): string {
 }
 
 export function htmlToPlainText(html: string): string {
-  return html
+  const listStack: Array<{ type: "ol" | "ul"; counter: number; step: number }> = [];
+
+  const withLists = html.replace(/<(\/?)(ol|ul|li)\b([^>]*)>/gi, (_match, closing: string, rawTag: string, attrs: string) => {
+    const tag = rawTag.toLowerCase();
+    const isClosing = closing === "/";
+
+    if (tag === "ol") {
+      if (isClosing) {
+        if (listStack.length > 0) listStack.pop();
+        return listStack.length === 0 ? "\n" : "";
+      }
+      const startMatch = attrs.match(/\bstart\s*=\s*(?:"(-?\d+)"|'(-?\d+)'|(-?\d+))/i);
+      const startNum = startMatch ? Number.parseInt(startMatch[1] ?? startMatch[2] ?? startMatch[3], 10) : 1;
+      const reversed = /\breversed\b/i.test(attrs);
+      listStack.push({
+        type: "ol",
+        counter: Number.isFinite(startNum) ? startNum : 1,
+        step: reversed ? -1 : 1,
+      });
+      return "";
+    }
+
+    if (tag === "ul") {
+      if (isClosing) {
+        if (listStack.length > 0) listStack.pop();
+        return listStack.length === 0 ? "\n" : "";
+      }
+      listStack.push({ type: "ul", counter: 0, step: 1 });
+      return "";
+    }
+
+    // li
+    if (isClosing) {
+      return "";
+    }
+    const indent = "  ".repeat(Math.max(0, listStack.length - 1));
+    const current = listStack[listStack.length - 1];
+    if (current?.type === "ol") {
+      const valMatch = attrs.match(/\bvalue\s*=\s*(?:"(-?\d+)"|'(-?\d+)'|(-?\d+))/i);
+      if (valMatch) {
+        const parsed = Number.parseInt(valMatch[1] ?? valMatch[2] ?? valMatch[3], 10);
+        if (Number.isFinite(parsed)) {
+          current.counter = parsed;
+        }
+      }
+      const marker = `${indent}${current.counter}. `;
+      current.counter += current.step;
+      return `\n${marker}`;
+    }
+    return `\n${indent}- `;
+  });
+
+  return withLists
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|h[1-6]|blockquote|tr)>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|blockquote|tr)>/gi, "\n")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&")
