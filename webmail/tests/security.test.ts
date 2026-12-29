@@ -115,6 +115,15 @@ describe("HTML-Sanitizing & Tracking-Bilder-Blocker", () => {
     expect(clean).not.toContain("<script");
     expect(clean).toContain('rel="noopener noreferrer"');
   });
+
+  it("behält Start- und Listenwerte bei nummerierten Listen im HTML-Filter", () => {
+    const incoming = sanitizeEmailHtml('<ol start="3"><li>Drei</li><li value="7">Sieben</li></ol>');
+    expect(incoming.html).toContain('start="3"');
+    expect(incoming.html).toContain('value="7"');
+
+    const outgoing = sanitizeOutgoingHtml('<ol start="4"><li>Vier</li></ol>');
+    expect(outgoing).toContain('start="4"');
+  });
 });
 
 describe("App-Datenbank (SQLite)", () => {

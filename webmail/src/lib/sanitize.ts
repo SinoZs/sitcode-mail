@@ -72,6 +72,8 @@ export function sanitizeEmailHtml(
       td: ["colspan", "rowspan", "align", "valign"],
       th: ["colspan", "rowspan", "align", "valign"],
       table: ["align", "width", "cellpadding", "cellspacing"],
+      ol: ["start", "reversed"],
+      li: ["value"],
       "*": ["dir", "lang"],
     },
     allowedSchemes: ["http", "https", "mailto", "tel", "data", "cid"],
@@ -157,6 +159,8 @@ export function sanitizeOutgoingHtml(rawHtml: string): string {
     ],
     allowedAttributes: {
       a: ["href", "title", "target", "rel"],
+      ol: ["start", "reversed"],
+      li: ["value"],
     },
     allowedSchemes: ["http", "https", "mailto", "tel"],
     transformTags: {
